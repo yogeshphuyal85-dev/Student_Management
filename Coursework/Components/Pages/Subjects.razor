@@ -1,0 +1,198 @@
+@page "/subjects"
+@inherits EditorBase
+@inject SubjectService Catalog
+
+@if (selected != null)
+{
+    <button class="plain" @onclick="Browse">Back to subjects</button>
+    <h1>Assessments</h1>
+    <h2>@selected.Code · @selected.Title</h2>
+    <div class="summary">
+        <strong>@(Total == 100 ? "Ready" : "Draft")</strong>
+        <progress max="100" value="@Total">@Total%</progress>
+        <span>@Total% allocated · @(100 - Total)% remaining</span>
+    </div>
+    @if (component != null)
+    {
+        <form class="panel" @onsubmit="SaveComponent" @onsubmit:preventDefault>
+            <h2>@(component.AssessmentId == 0 ? "Add assessment" : "Edit assessment")</h2>
+            <div class="fields">
+                <label>Assessment name<input required @bind="component.Name" /></label>
+                <label>Maximum marks<input type="number" required min="1" @bind="component.MaxMarks" /></label>
+                <label>Weight (%)<input type="number" required min="1" max="100" @bind="component.WeightPercent" /></label>
+            </div>
+            <button>Save assessment</button>
+            <button class="plain" type="button" @onclick="Cancel">Cancel</button>
+        </form>
+    }
+    else if (pending == null && Total < 100)
+    {
+        <button @onclick="NewComponent">Add assessment</button>
+    }
+    else if (Total == 100 && pending == null)
+    {
+        <p>Reduce or remove a weight to add another assessment.</p>
+    }
+    <Feedback Error="@Error" Notice="@Notice" />
+    @if (parts.Count == 0) { <p class="empty">No assessment components yet.</p> }
+    else
+    {
+        <div class="scroll"><table>
+            <thead><tr><th>Name</th><th>Maximum marks</th><th>Weight</th><th>Actions</th></tr></thead>
+            <tbody>
+            @foreach (var part in parts)
+            {
+                <tr><td>@part.Name</td><td>@part.MaxMarks</td><td>@part.WeightPercent%</td><td>
+                    @if (pending == part)
+                    {
+                        <span>Remove @part.Name?</span>
+                        <button class="danger" @onclick="RemoveComponent">Confirm removal</button>
+                        <button class="plain" @onclick="Cancel">Cancel</button>
+                    }
+                    else if (component == null && pending == null)
+                    {
+                        <button class="plain" @onclick="() => EditComponent(part)">Edit</button>
+                        <button class="plain" @onclick="() => Ask(part)">Remove</button>
+                    }
+                </td></tr>
+            }
+            </tbody>
+        </table></div>
+    }
+}
+else if (subject != null)
+{
+    <h1>@(subject.SubjectId == 0 ? "Add subject" : "Edit subject")</h1>
+    <section class="panel">
+        <GroupPicker @bind-Value="subject.ClassGroupId" CreatingChanged="v => creating = v" />
+        <form @onsubmit="SaveSubject" @onsubmit:preventDefault>
+            <fieldset disabled="@creating">
+                <div class="fields">
+                    <label>Subject code<input required @bind="subject.Code" /></label>
+                    <label>Title<input required @bind="subject.Title" /></label>
+                    <label>Credits<input type="number" required min="1" @bind="subject.Credits" /></label>
+                </div>
+                <Feedback Error="@Error" />
+                <button>Save subject</button>
+                <button type="button" class="plain" @onclick="Browse">Cancel</button>
+            </fieldset>
+        </form>
+    </section>
+}
+else
+{
+    <h1>Subjects</h1>
+    <GroupPicker Value="group" ValueChanged="Filter" CreatingChanged="v => creating = v" />
+    <Feedback Error="@Error" Notice="@Notice" />
+    @if (group == 0) { <p class="empty">Choose or create a class to manage its subjects.</p> }
+    else if (!creating)
+    {
+        @if (pending == null) { <button @onclick="NewSubject">Add subject</button> }
+        @if (subjects.Count == 0) { <p class="empty">This class has no subjects yet.</p> }
+        else
+        {
+            <div class="scroll"><table>
+                <thead><tr><th>Code</th><th>Title</th><th>Credits</th><th>Actions</th></tr></thead>
+                <tbody>
+                @foreach (var row in subjects)
+                {
+                    <tr><td>@row.Code</td><td>@row.Title</td><td>@row.Credits</td><td>
+                        @if (pending == row)
+                        {
+                            <span>Remove @row.Code?</span>
+                            <button class="danger" @onclick="RemoveSubject">Confirm removal</button>
+                            <button class="plain" @onclick="Cancel">Cancel</button>
+                        }
+                        else if (pending == null)
+                        {
+                            <button @onclick="() => Open(row)">Assessments</button>
+                            <button class="plain" @onclick="() => EditSubject(row)">Edit</button>
+                            <button class="plain" @onclick="() => Ask(row)">Remove</button>
+                        }
+                    </td></tr>
+                }
+                </tbody>
+            </table></div>
+        }
+    }
+}
+
+@code {
+    private int group;
+    private bool creating;
+    private List<Subject> subjects = [];
+    private List<Assessment> parts = [];
+    private Subject? subject, selected;
+    private Assessment? component;
+    private object? pending;
+    private int Total => parts.Sum(x => x.WeightPercent);
+
+    private void Cancel()
+    {
+        pending = null;
+        component = null;
+        Error = Notice = null;
+    }
+    private void Ask(object row) { Cancel(); pending = row; }
+    private void Filter(int id) { group = id; Browse(); }
+    private void Browse()
+    {
+        Cancel();
+        creating = false;
+        selected = subject = null;
+        Run(() => subjects = Catalog.List(group));
+    }
+    private void NewSubject() => EditSubject(new Subject { ClassGroupId = group });
+    private void EditSubject(Subject row)
+    {
+        Cancel();
+        subject = new() { SubjectId = row.SubjectId, ClassGroupId = row.ClassGroupId,
+            Code = row.Code, Title = row.Title, Credits = row.Credits };
+    }
+    private void SaveSubject() => Run(() =>
+    {
+        if (subject == null || creating) return;
+        Catalog.Save(subject);
+        group = subject.ClassGroupId;
+        subject = null;
+        subjects = Catalog.List(group);
+    }, "Subject saved.");
+
+    private void RemoveSubject() => Run(() =>
+    {
+        if (pending is not Subject row) return;
+        Catalog.RemoveSubject(row.SubjectId);
+        pending = null;
+        subjects = Catalog.List(group);
+    }, "Subject removed.");
+
+    private void Open(Subject row) => Run(() =>
+    {
+        parts = Catalog.Components(row.SubjectId);
+        selected = row;
+    });
+
+    private void NewComponent() => EditComponent(new Assessment { SubjectId = selected!.SubjectId, WeightPercent = 100 - Total });
+    private void EditComponent(Assessment row)
+    {
+        Cancel();
+        component = new() { AssessmentId = row.AssessmentId, SubjectId = row.SubjectId,
+            Name = row.Name, MaxMarks = row.MaxMarks, WeightPercent = row.WeightPercent };
+    }
+
+    private void SaveComponent() => Run(() =>
+    {
+        if (component == null) return;
+        Catalog.Save(component);
+        component = null;
+        parts = Catalog.Components(selected!.SubjectId);
+    }, "Assessment saved.");
+
+    private void RemoveComponent() => Run(() =>
+    {
+        if (pending is not Assessment row) return;
+        Catalog.RemoveAssessment(row.AssessmentId);
+        pending = null;
+        parts = Catalog.Components(selected!.SubjectId);
+    }, "Assessment removed.");
+}

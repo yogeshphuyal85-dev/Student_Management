@@ -1,0 +1,140 @@
+@page "/"
+@page "/students"
+@inherits EditorBase
+@inject StudentService Records
+@inject GroupService Groups
+
+@if (student == null)
+{
+    <div class="bar"><h1>Students</h1><button @onclick="Add">Add student</button></div>
+    <label class="check"><input type="checkbox" @bind="includeInactive" @bind:after="Reload" /> Include inactive students</label>
+    <Feedback Error="@Error" Notice="@Notice" />
+    @if (rows.Count == 0 && Error == null)
+    {
+        <p class="empty">No students in this view. Add a student or include inactive students.</p>
+    }
+    else
+    {
+        <div class="scroll"><table>
+            <thead><tr><th>Number</th><th>Full name</th><th>Programme</th><th>Semester</th><th>Academic year</th><th>Section</th><th>Status</th><th>Profile</th></tr></thead>
+            <tbody>
+                @foreach (var row in rows)
+                {
+                    var group = groups.GetValueOrDefault(row.ClassGroupId);
+                    <tr><td>@row.StudentNo</td><td>@row.FullName</td><td>@group?.Programme</td><td>@group?.Semester</td>
+                        <td>@group?.AcademicYear</td><td>@group?.Section</td><td>@Status(row)</td>
+                        <td><button class="plain" @onclick="() => Open(row.StudentId)">View</button></td></tr>
+                }
+            </tbody>
+        </table></div>
+    }
+}
+else if (editing)
+{
+    <h1>@(student.StudentId == 0 ? "Add student" : "Edit student")</h1>
+    <section class="panel">
+        <GroupPicker @bind-Value="student.ClassGroupId" CreatingChanged="v => creating = v" />
+        <form @onsubmit="Save" @onsubmit:preventDefault>
+            <fieldset disabled="@(creating || reading)">
+                <div class="fields">
+                    <label>Student number<input required @bind="student.StudentNo" /></label>
+                    <label>Full name<input required @bind="student.FullName" /></label>
+                    <label>Email (optional)<input type="email" @bind="student.Email" /></label>
+                    <label>Phone (optional)<input type="tel" @bind="student.Phone" /></label>
+                </div>
+                <label>Profile picture (optional) · JPEG or PNG, up to 2 MB
+                    <InputFile @key="fileKey" OnChange="SelectPhoto" accept="image/jpeg,image/png" />
+                </label>
+                @if (student.Photo != null)
+                {
+                    <img src="@Photo" alt="Profile preview" />
+                    <button type="button" class="plain" @onclick="ClearPhoto">Remove photo</button>
+                }
+                <Feedback Error="@Error" />
+                <div class="actions">
+                    <button>Save student</button>
+                    <button type="button" class="plain" @onclick="Reload">Cancel</button>
+                </div>
+            </fieldset>
+        </form>
+    </section>
+}
+else
+{
+    <button class="plain" @onclick="Reload">Back to students</button>
+    <h1>Student profile</h1>
+    <section class="panel">
+        @if (student.Photo != null) { <img src="@Photo" alt="Student portrait" /> }
+        <h2>@student.FullName</h2>
+        <p>@student.StudentNo · @Status(student)</p>
+        <p>@groups.GetValueOrDefault(student.ClassGroupId)?.Label</p>
+        <p>Email · @student.Email</p><p>Phone · @student.Phone</p>
+        <Feedback Error="@Error" Notice="@Notice" />
+        @if (confirm)
+        {
+            <p>@ActionName this student? Enrolments will be retained.</p>
+            <button @onclick="Toggle">Confirm @ActionName</button>
+            <button class="plain" @onclick="() => confirm = false">Cancel</button>
+        }
+        else
+        {
+            <button @onclick="Edit">Edit student</button>
+            <button class="plain" @onclick="() => confirm = true">@ActionName</button>
+        }
+    </section>
+}
+
+@code {
+    private List<Student> rows = [];
+    private Dictionary<int, ClassGroup> groups = [];
+    private Student? student;
+    private bool includeInactive, editing, confirm, creating, reading;
+    private int fileKey;
+    private string Photo => "data:image/png;base64," + Convert.ToBase64String(student!.Photo!);
+    private string ActionName => student!.IsActive ? "Deactivate" : "Reactivate";
+    private static string Status(Student row) => row.IsActive ? "Active" : "Inactive";
+
+    protected override void OnInitialized() => Reload();
+    private void Reload() => Run(() =>
+    {
+        student = null;
+        editing = confirm = creating = false;
+        groups = Groups.List().ToDictionary(g => g.ClassGroupId);
+        rows = Records.List(includeInactive);
+    });
+
+    private void Add() { student = new(); Edit(); }
+    private void Edit() { editing = true; Notice = Error = null; }
+    private void Open(int id) => Run(() => student = Records.Get(id));
+    private void Toggle() => Run(() =>
+    {
+        if (!confirm || student == null) return;
+        Records.SetActive(student.StudentId, !student.IsActive);
+        student.IsActive = !student.IsActive;
+        confirm = false;
+    }, "Student status updated.");
+
+    private void Save() => Run(() =>
+    {
+        if (!editing || creating || reading || student == null) return;
+        groups = Groups.List().ToDictionary(g => g.ClassGroupId);
+        student.StudentId = Records.Save(student);
+        editing = false;
+    }, "Student saved.");
+
+    private void ClearPhoto() { student!.Photo = null; fileKey++; Error = null; }
+    private async Task SelectPhoto(InputFileChangeEventArgs e)
+    {
+        reading = true;
+        Error = null;
+        try
+        {
+            await using var input = e.File.OpenReadStream(Portrait.Limit);
+            using var memory = new MemoryStream();
+            await input.CopyToAsync(memory);
+            student!.Photo = Portrait.Decode(memory.ToArray());
+        }
+        catch (Exception) { Error = Portrait.Error; fileKey++; }
+        finally { reading = false; }
+    }
+}

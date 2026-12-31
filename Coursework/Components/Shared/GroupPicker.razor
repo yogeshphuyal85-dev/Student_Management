@@ -1,0 +1,70 @@
+@inherits EditorBase
+@inject GroupService Groups
+<div class="picker">
+    <label>Class group
+        <select value="@Value" @onchange="Select">
+            <option value="0">Choose a class group</option>
+            @foreach (var group in groups)
+            {
+                <option value="@group.ClassGroupId">@group.Label</option>
+            }
+        </select>
+    </label>
+    <button type="button" class="plain" @onclick="New">New class</button>
+</div>
+@if (draft != null)
+{
+    <form class="panel" @onsubmit="Save" @onsubmit:preventDefault>
+        <h2>Create or reuse a class</h2>
+        <div class="fields">
+            <label>Programme<input required @bind="draft.Programme" /></label>
+            <label>Semester<input required type="number" min="1" @bind="draft.Semester" /></label>
+            <label>Academic year<input required @bind="draft.AcademicYear" /></label>
+            <label>Section<input required @bind="draft.Section" /></label>
+        </div>
+        <button>Use class</button>
+        <button type="button" class="plain" @onclick="Cancel">Cancel class</button>
+    </form>
+}
+<Feedback Error="@Error" Notice="@Notice" />
+
+@code {
+    [Parameter] public int Value { get; set; }
+    [Parameter] public EventCallback<int> ValueChanged { get; set; }
+    [Parameter] public EventCallback<bool> CreatingChanged { get; set; }
+    private List<ClassGroup> groups = [];
+    private ClassGroup? draft;
+
+    protected override void OnInitialized() => Run(() => groups = Groups.List());
+    private async Task New()
+    {
+        draft = new();
+        Error = Notice = null;
+        await CreatingChanged.InvokeAsync(true);
+    }
+    private async Task Cancel()
+    {
+        draft = null;
+        Error = Notice = null;
+        await CreatingChanged.InvokeAsync(false);
+    }
+    private async Task Select(ChangeEventArgs e)
+    {
+        await Cancel();
+        await ValueChanged.InvokeAsync(int.Parse(e.Value!.ToString()!));
+    }
+    private async Task Save()
+    {
+        if (draft == null) return;
+        int id = 0;
+        Run(() =>
+        {
+            id = Groups.GetOrCreate(draft);
+            groups = Groups.List();
+        }, "Class selected.");
+        if (Error != null) return;
+        draft = null;
+        await CreatingChanged.InvokeAsync(false);
+        await ValueChanged.InvokeAsync(id);
+    }
+}

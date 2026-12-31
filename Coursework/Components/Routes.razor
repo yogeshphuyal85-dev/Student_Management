@@ -1,6 +1,63 @@
-﻿<Router AppAssembly="typeof(MauiProgram).Assembly" NotFoundPage="typeof(Pages.NotFound)">
-    <Found Context="routeData">
-        <RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)" />
-        <FocusOnNavigate RouteData="routeData" Selector="h1" />
-    </Found>
-</Router>
+@inject DatabaseInitializer Database
+@inject TeacherSession Session
+@inject NavigationManager Navigation
+
+@if (ready)
+{
+    <CascadingValue Value="this">
+        @if (Session.SignedIn)
+        {
+            <Router AppAssembly="typeof(MauiProgram).Assembly" NotFoundPage="typeof(Pages.NotFound)">
+                <Found Context="routeData">
+                    <RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)" />
+                    <FocusOnNavigate RouteData="routeData" Selector="h1" />
+                </Found>
+            </Router>
+        }
+        else
+        {
+            <Access Setup="setup" Message="@message" />
+        }
+    </CascadingValue>
+}
+else if (error is not null)
+{
+    <main><p role="alert">Could not open grades.db3. @error</p>
+        <button @onclick="InitializeAsync">Retry</button></main>
+}
+else
+{
+    <main role="status">Opening grades.db3…</main>
+}
+
+@code {
+    private bool ready, setup;
+    private string? error, message;
+    protected override Task OnInitializedAsync() => InitializeAsync();
+
+    private async Task InitializeAsync()
+    {
+        error = null;
+        try
+        {
+            setup = await Task.Run(() =>
+            {
+                Database.Initialize();
+                return Session.NeedsSetup();
+            });
+            ready = true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    public void Refresh(string? notice = null)
+    {
+        setup = false;
+        message = notice;
+        Navigation.NavigateTo("/", replace: true);
+        StateHasChanged();
+    }
+}

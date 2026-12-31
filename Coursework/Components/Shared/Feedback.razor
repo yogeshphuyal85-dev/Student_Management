@@ -1,0 +1,7 @@
+@if (Error != null) { <p role="alert">@Error</p> }
+else if (Notice != null) { <p role="status">@Notice</p> }
+
+@code {
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public string? Notice { get; set; }
+}

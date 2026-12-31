@@ -1,0 +1,89 @@
+@inject TeacherSession Session
+<div class="access">
+    <section class="panel">
+        <small>GRADEBOOK &nbsp; / &nbsp; TEACHER</small>
+        @if (code != null)
+        {
+            <h1>Save your recovery code</h1>
+            <p>This single-use code will only appear once. Store it securely offline.</p>
+            <output>@(code)</output>
+            <button @onclick="Acknowledge">I saved my code · Continue to sign in</button>
+        }
+        else
+        {
+            <h1>@Title</h1>
+            @if (Message != null && !recovering) { <p role="status">@Message</p> }
+            <form @key="Title" @onsubmit="Submit" @onsubmit:preventDefault autocomplete="off">
+                <fieldset disabled="@busy">
+                    @if (!recovering && !Change)
+                    {
+                        <label>Username<input required autofocus @bind="username" autocomplete="username" /></label>
+                    }
+                    @if (!Setup)
+                    {
+                        <label>@(recovering ? "Recovery code" : Change ? "Current password" : "Password")
+                            <input required type="password" @bind="secret" autocomplete="off" />
+                        </label>
+                    }
+                    @if (Setup || Change || recovering)
+                    {
+                        <label>New password (12–128 characters)<input type="password" required maxlength="128" @bind="password" autocomplete="new-password" /></label>
+                        <label>Confirm new password<input type="password" required @bind="confirm" autocomplete="new-password" /></label>
+                    }
+                    @if (error != null) { <p role="alert">@error</p> }
+                    <button type="submit">@(busy ? "Please wait…" : Change ? "Change password" : Title)</button>
+                    @if (!Setup && !Change)
+                    {
+                        <button class="plain" type="button" @onclick="Toggle">@(recovering ? "Back to sign in" : "Forgot password?")</button>
+                    }
+                </fieldset>
+            </form>
+        }
+    </section>
+</div>
+
+@code {
+    [Parameter] public bool Setup { get; set; }
+    [Parameter] public bool Change { get; set; }
+    [Parameter] public string? Message { get; set; }
+    [CascadingParameter] public Routes Gate { get; set; } = default!;
+    private string username = "", secret = "", password = "", confirm = "";
+    private string? error, code;
+    private bool recovering, busy;
+    private string Title => Setup ? "Create teacher account" : Change ? "Account security" :
+        recovering ? "Reset password" : Session.Locked ? "Unlock" : "Sign in";
+
+    private void Toggle()
+    {
+        recovering = !recovering;
+        secret = password = confirm = "";
+        error = null;
+    }
+
+    private void Acknowledge()
+    {
+        code = null;
+        recovering = false;
+        Gate.Refresh("Recovery code saved. Please sign in.");
+    }
+
+    private async Task Submit()
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            if (password != confirm) throw new ValidationException("Passwords must match.");
+            if (Setup) code = await Task.Run(() => Session.Setup(username, password));
+            else if (recovering) code = await Task.Run(() => Session.Reset(secret, password));
+            else if (Change) await Task.Run(() => Session.ChangePassword(secret, password));
+            else await Task.Run(() => Session.SignIn(username, secret));
+            secret = password = confirm = "";
+            if (code == null) Gate.Refresh(Change ? "Password changed. Sign in again." : null);
+        }
+        catch (ValidationException ex) { error = ex.Message; }
+        catch (Exception) { error = "Account unavailable. Check database access and try again."; }
+        finally { busy = false; }
+    }
+}

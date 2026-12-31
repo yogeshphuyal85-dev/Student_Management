@@ -59,6 +59,11 @@
     </ItemGroup>
 
     <ItemGroup>
+        <PackageReference Include="Dapper" Version="2.1.100" />
+        <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="11.0.1" />
+        <PackageReference Include="SkiaSharp" Version="4.159.0" />
+        <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+        <EmbeddedResource Include="Data/Migration001.sql" LogicalName="Coursework.Data.Migration001.sql" />
         <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
         <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="$(MauiVersion)" />
         <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="11.0.0" />
